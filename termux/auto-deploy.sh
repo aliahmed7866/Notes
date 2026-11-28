@@ -1,16 +1,28 @@
 #!/data/data/com.termux/files/usr/bin/bash
-set -u
+set -eu
 APP_DIR="${NOTES_APP_DIR:-$HOME/Notes}"
 BRANCH="${NOTES_BRANCH:-main}"
 INTERVAL="${NOTES_DEPLOY_INTERVAL:-60}"
-while true; do
-  cd "$APP_DIR" || exit 1
-  if [ -z "$(git status --porcelain --untracked-files=no 2>/dev/null)" ]; then
-    remote="$(git ls-remote origin "refs/heads/$BRANCH" 2>/dev/null | awk 'NR==1{print $1}')"
-    local="$(git rev-parse HEAD 2>/dev/null || true)"
-    if [ -n "$remote" ] && [ "$remote" != "$local" ]; then
-      git fetch --quiet origin "$BRANCH" && git checkout --quiet "$BRANCH" && git merge --ff-only --quiet "origin/$BRANCH" && bash termux/install-service.sh
-    fi
+STATE="${NOTES_STATE_DIR:-$HOME/.local/state/notes}"
+mkdir -p "$STATE"
+cd "$APP_DIR"
+
+deploy_once() (
+  flock -w 15 8 || return 1
+  [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "Local edits prevent the Notes update." >&2; return 1; }
+  [ "$(git branch --show-current)" = "$BRANCH" ] || { echo "Notes is on a different branch." >&2; return 1; }
+  git fetch --quiet origin "$BRANCH" || return 1
+  target="$(git rev-parse FETCH_HEAD)" || return 1
+  if [ "$(git rev-parse HEAD)" = "$target" ] && [ "$(cat "$STATE/installed-sha" 2>/dev/null)" = "$target" ]; then
+    return 0
   fi
+  git merge --quiet --ff-only "$target" || return 1
+  bash termux/install-service.sh || return 1
+  printf '%s\n' "$target" > "$STATE/installed-sha"
+) 8>"$STATE/deploy.lock"
+
+if [ "${1:-}" = "--once" ]; then deploy_once; exit; fi
+while true; do
+  deploy_once || true
   sleep "$INTERVAL"
 done

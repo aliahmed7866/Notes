@@ -79,3 +79,10 @@ summary{cursor:pointer;font-weight:800}
 .check-progress form{margin-left:auto}
 .check-progress button{padding:4px 7px;border:0;background:transparent;color:#9aa7ba;font-size:.7rem}
 .reminder.overdue{background:#3b1d2a;color:#ffc4ce}
+
+.smart-tabs a { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; }
+:where(.search, .quick-card, .smart-tabs) :focus-visible { outline: 2px solid #a5caff; outline-offset: 3px; }
+@media (max-width: 560px) {
+  .search { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .quick-row { grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); }
+}

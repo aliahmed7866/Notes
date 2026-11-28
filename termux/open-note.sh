@@ -7,7 +7,7 @@ export HOME="$TERMUX_HOME"
 export PREFIX="$TERMUX_PREFIX"
 export PATH="$TERMUX_PREFIX/bin:/system/bin:/system/xbin"
 
-url="${1:-http://127.0.0.1:8083/}"
+url="${1:-http://127.0.0.1:8086/}"
 state_dir="${XDG_STATE_HOME:-$TERMUX_HOME/.local/state}/notes"
 log_file="$state_dir/notification-actions.log"
 mkdir -p "$state_dir"

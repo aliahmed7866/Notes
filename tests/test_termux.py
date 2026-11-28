@@ -13,3 +13,12 @@ def test_admin_registration_uses_actual_waitress_process(tmp_path):
     assert app["service"]=="notes"
     assert app["port"]==8083
     assert app["process_match"]==f"{tmp_path}/Notes/.venv/bin/python termux/run-web.py"
+
+
+def test_legacy_mediahub_collision_migrates_only_notes(tmp_path):
+    registry = tmp_path / "apps.json"
+    registry.write_text(json.dumps({"apps": [{"id": "mediahub", "port": 8083}, {"id": "notes", "port": 8083}]}))
+    selector = Path(__file__).parents[1] / "termux/select-port.py"
+    for saved, expected in [(8083, 8086), (8122, 8122)]:
+        result = subprocess.check_output([sys.executable, selector, registry, str(saved)], text=True)
+        assert int(result) == expected
