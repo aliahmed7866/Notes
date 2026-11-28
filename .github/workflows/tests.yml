@@ -21,4 +21,6 @@ jobs:
       - run: pip install -r requirements.txt pytest
       - run: python -m compileall -q .
       - run: bash -n termux/*.sh
+      - name: Install service test runtime
+        run: sudo apt-get update && sudo apt-get install -y runit
       - run: python -m pytest -q

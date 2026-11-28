@@ -15,6 +15,16 @@ def test_admin_registration_uses_actual_waitress_process(tmp_path):
     assert app["process_match"]==f"{tmp_path}/Notes/.venv/bin/python termux/run-web.py"
 
 
+def test_registration_preserves_broken_file_and_other_apps_port(tmp_path):
+    registry = tmp_path / "apps.json"
+    for original in ("truncated", json.dumps({"apps": [{"id": "mediahub", "port": 8083}]})):
+        registry.write_text(original)
+        result = subprocess.run([sys.executable, str(Path(__file__).parents[1]/"termux/register-admin.py"),
+                                 str(registry), "8083"], capture_output=True)
+        assert result.returncode != 0
+        assert registry.read_text() == original
+
+
 def test_legacy_mediahub_collision_migrates_only_notes(tmp_path):
     registry = tmp_path / "apps.json"
     registry.write_text(json.dumps({"apps": [{"id": "mediahub", "port": 8083}, {"id": "notes", "port": 8083}]}))
