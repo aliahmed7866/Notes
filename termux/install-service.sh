@@ -31,6 +31,7 @@ fi
 cat > "$WEB_SERVICE/run.new" <<EOF
 #!/data/data/com.termux/files/usr/bin/bash
 exec 2>&1
+[ ! -e "$WEB_SERVICE/down" ] || { sv down "$WEB_SERVICE"; exit 0; }
 cd "$APP_DIR"
 . "$ENV_FILE"
 exec "$VENV/bin/python" termux/run-web.py
@@ -38,6 +39,7 @@ EOF
 cat > "$REMINDER_SERVICE/run.new" <<EOF
 #!/data/data/com.termux/files/usr/bin/bash
 exec 2>&1
+[ ! -e "$WEB_SERVICE/down" ] && [ ! -e "$REMINDER_SERVICE/down" ] || { sv down "$REMINDER_SERVICE"; exit 0; }
 cd "$APP_DIR"
 . "$ENV_FILE"
 exec "$VENV/bin/python" reminder_worker.py
@@ -48,34 +50,27 @@ mv "$REMINDER_SERVICE/run.new" "$REMINDER_SERVICE/run"
 . "$ENV_FILE"
 PORT="$NOTES_PORT"
 "$VENV/bin/python" "$APP_DIR/termux/register-admin.py" "$AYCF_REGISTRY" "$PORT"
-wait_for_supervision() {
-  service_name="$1"
-  service_dir="$PREFIX/var/service/$service_name"
-  for _ in $(seq 1 30); do
-    [ -e "$service_dir/supervise/ok" ] && return 0
-    sleep 0.5
-  done
-  echo "[Notes] runit did not supervise $service_name. Ensure Termux:Services is running, then rerun this installer." >&2
-  return 1
-}
+. "$APP_DIR/termux/service-control.sh"
 
 # The reminder worker follows the web app's setting, including during deploys.
 command -v flock >/dev/null || pkg install -y util-linux
 exec 8>"$WEB_SERVICE/.control.lock"
 flock -w 20 8
 # Migrate a Stop issued by an older hub (runsv's wanted-state byte is "d").
-if [ -r "$WEB_SERVICE/supervise/status" ] && [ "$(dd if="$WEB_SERVICE/supervise/status" bs=1 skip=17 count=1 2>/dev/null)" = d ]; then
+if supervisor_ready "$WEB_SERVICE" && [ -r "$WEB_SERVICE/supervise/status" ] && [ "$(dd if="$WEB_SERVICE/supervise/status" bs=1 skip=17 count=1 2>/dev/null)" = d ]; then
   touch "$WEB_SERVICE/down"
 fi
+ensure_supervisor "$WEB_SERVICE"
 if [ -e "$WEB_SERVICE/down" ]; then
   touch "$REMINDER_SERVICE/down"
-  wait_for_supervision notes-reminders
+  ensure_supervisor "$REMINDER_SERVICE"
+  sv -w 10 stop "$WEB_SERVICE"
   sv -w 10 stop "$REMINDER_SERVICE"
   echo "Notes updated. Notes and reminders remain off."
   exit 0
 fi
 for name in notes notes-reminders; do
-  wait_for_supervision "$name"
+  ensure_supervisor "$PREFIX/var/service/$name"
   rm -f "$PREFIX/var/service/$name/down"
   sv -w 15 restart "$PREFIX/var/service/$name"
 done
