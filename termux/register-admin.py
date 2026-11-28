@@ -16,6 +16,8 @@ entry={
     "description":"Private notes, search and Android reminders",
     "working_dir":str(root),
     "service":"notes",
+    "update_branch":os.environ.get("NOTES_BRANCH","main"),
+    "update_command":["bash",str(root / "termux/auto-deploy.sh"),"--once"],
     "port":port,
     "health_url":f"http://127.0.0.1:{port}/health",
     "open_url":f"http://127.0.0.1:{port}",

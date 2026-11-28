@@ -14,7 +14,7 @@
     <input type="hidden" name="csrf_token" value="{{csrf}}">
     <p class="eyebrow">Quick reminder</p>
     <h2>Remind me to…</h2>
-    <input name="title" maxlength="200" required placeholder="Call the dentist">
+    <input aria-label="Reminder title" name="title" maxlength="200" required placeholder="Call the dentist">
     <div class="quick-row">
       <label>When
         <select name="preset">
@@ -51,7 +51,7 @@
     <input type="hidden" name="csrf_token" value="{{csrf}}">
     <p class="eyebrow">Quick checklist</p>
     <h2>Make a to-do list</h2>
-    <input name="title" maxlength="200" placeholder="Weekend errands">
+    <input aria-label="Checklist title" name="title" maxlength="200" placeholder="Weekend errands">
     <label>One item per line
       <textarea name="items" rows="5" placeholder="Buy groceries&#10;Collect parcel&#10;Book tickets"></textarea>
     </label>
@@ -61,9 +61,10 @@
 {% endif %}
 
 <form class="search">
-  <input name="q" value="{{q}}" placeholder="Search notes, checklist items or tags">
+  <input type="search" aria-label="Search notes" name="q" value="{{q or ''}}" placeholder="Search notes, checklist items or tags">
   <input type="hidden" name="view" value="{{view}}">
   {% if focus %}<input type="hidden" name="focus" value="{{focus}}">{% endif %}
+  {% if tag %}<input type="hidden" name="tag" value="{{ tag }}">{% endif %}
   <button>Search</button>
 </form>
 
@@ -180,9 +181,14 @@
   </article>
 {% else %}
   <div class="empty">
+    {% if q or tag or focus %}
+    <h2>No matching notes</h2>
+    <a class="primary" href="{{ url_for('index', view=view) }}">Clear filters</a>
+    {% else %}
     <h2>No notes here</h2>
     <p>Capture a thought, list or reminder before it slips away.</p>
-    <a class="primary" href="/new">Create note</a>
+    <a class="primary" href="{{ url_for('edit') }}">Create note</a>
+    {% endif %}
   </div>
 {% endfor %}
 </section>

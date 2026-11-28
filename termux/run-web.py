@@ -6,4 +6,4 @@ from waitress import serve
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from app import create_app
 
-serve(create_app(),host=os.environ.get("NOTES_BIND_HOST","127.0.0.1"),port=int(os.environ.get("NOTES_PORT","8085")),threads=4)
+serve(create_app(),host=os.environ.get("NOTES_BIND_HOST","127.0.0.1"),port=int(os.environ.get("NOTES_PORT","8086")),threads=4)

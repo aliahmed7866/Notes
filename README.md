@@ -27,7 +27,7 @@ bash termux/install-service.sh
 bash termux/install-auto-deploy.sh
 ```
 
-New installs use http://127.0.0.1:8085. Existing installs keep their saved port and browser address. If Media Hub also uses that port, run `NOTES_NEW_PORT=8085 bash termux/install-service.sh` in the Notes checkout, then open Notes from the panel at its new address. Notes and reminders stay in the same SQLite database. The new address has its own browser settings. Data defaults to `~/.local/share/notes/notes.sqlite3`.
+Open http://127.0.0.1:8086 (existing installations use the port in `~/.config/notes/env`). To choose a different free port, run `NOTES_NEW_PORT=8098 bash termux/install-service.sh` in the Notes checkout. Data defaults to `~/.local/share/notes/notes.sqlite3`.
 
 Install Termux:API from the same source/signature as Termux and allow notifications for Android reminders. Tapping a new notification—or its **Open** button—opens the matching note with its reminder details expanded. Tap-action diagnostics are written to `~/.local/state/notes/notification-actions.log`.
 
