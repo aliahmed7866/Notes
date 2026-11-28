@@ -11,7 +11,7 @@ from pathlib import Path
 import store
 
 INTERVAL=max(20,int(os.environ.get("NOTES_REMINDER_INTERVAL","60")))
-OPEN_URL=os.environ.get("NOTES_OPEN_URL","http://127.0.0.1:8083")
+OPEN_URL=os.environ.get("NOTES_OPEN_URL",f"http://127.0.0.1:{os.environ.get('NOTES_PORT','8085')}")
 
 def notify(item: dict) -> bool:
     title=item["title"] or "Notes reminder"
