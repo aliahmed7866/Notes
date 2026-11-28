@@ -1,7 +1,7 @@
 #!/data/data/com.termux/files/usr/bin/bash
 set -euo pipefail
 APP_DIR="${NOTES_APP_DIR:-$HOME/Notes}"
-PORT="${NOTES_PORT:-8083}"
+PORT="${NOTES_PORT:-8086}"
 CONFIG_DIR="${NOTES_CONFIG_DIR:-$HOME/.config/notes}"
 ENV_FILE="$CONFIG_DIR/env"
 VENV="$APP_DIR/.venv"
@@ -9,6 +9,9 @@ WEB_SERVICE="$PREFIX/var/service/notes"
 REMINDER_SERVICE="$PREFIX/var/service/notes-reminders"
 AYCF_REGISTRY="${AYCF_ADMIN_REGISTRY:-$HOME/.config/aycf/apps.json}"
 
+# Respect saved endpoints. Migrate the old shared default only when it collides.
+if [ -f "$ENV_FILE" ]; then . "$ENV_FILE"; PORT="$NOTES_PORT"; fi
+PORT="$(python "$APP_DIR/termux/select-port.py" "$AYCF_REGISTRY" "$PORT")"
 cd "$APP_DIR"
 command -v sv >/dev/null 2>&1 || pkg install -y termux-services
 pkg install -y termux-api >/dev/null 2>&1 || true
@@ -21,21 +24,28 @@ if [ ! -f "$ENV_FILE" ]; then
   printf "export NOTES_SECRET_KEY='%s'\nexport NOTES_BIND_HOST='127.0.0.1'\nexport NOTES_PORT='%s'\nexport NOTES_TIMEZONE='Europe/London'\n" "$SECRET" "$PORT" > "$ENV_FILE"
   chmod 600 "$ENV_FILE"
 fi
-cat > "$WEB_SERVICE/run" <<EOF
+if [ "${NOTES_PORT:-$PORT}" != "$PORT" ]; then
+  printf "export NOTES_PORT='%s'\n" "$PORT" >> "$ENV_FILE"
+fi
+cat > "$WEB_SERVICE/run.new" <<EOF
 #!/data/data/com.termux/files/usr/bin/bash
 exec 2>&1
 cd "$APP_DIR"
 . "$ENV_FILE"
 exec "$VENV/bin/python" termux/run-web.py
 EOF
-cat > "$REMINDER_SERVICE/run" <<EOF
+cat > "$REMINDER_SERVICE/run.new" <<EOF
 #!/data/data/com.termux/files/usr/bin/bash
 exec 2>&1
 cd "$APP_DIR"
 . "$ENV_FILE"
 exec "$VENV/bin/python" reminder_worker.py
 EOF
-chmod +x "$WEB_SERVICE/run" "$REMINDER_SERVICE/run"
+chmod +x "$WEB_SERVICE/run.new" "$REMINDER_SERVICE/run.new"
+mv "$WEB_SERVICE/run.new" "$WEB_SERVICE/run"
+mv "$REMINDER_SERVICE/run.new" "$REMINDER_SERVICE/run"
+. "$ENV_FILE"
+PORT="$NOTES_PORT"
 "$VENV/bin/python" "$APP_DIR/termux/register-admin.py" "$AYCF_REGISTRY" "$PORT"
 wait_for_supervision() {
   service_name="$1"
@@ -48,18 +58,30 @@ wait_for_supervision() {
   return 1
 }
 
-start_service() {
-  service_name="$1"
-  sv-enable "$service_name" >/dev/null 2>&1 || true
-  wait_for_supervision "$service_name"
-  sv up "$service_name"
-}
-
-start_service notes
-start_service notes-reminders
+# The reminder worker follows the web app's setting, including during deploys.
+command -v flock >/dev/null || pkg install -y util-linux
+exec 8>"$WEB_SERVICE/.control.lock"
+flock -w 20 8
+# Migrate a Stop issued by an older hub (runsv's wanted-state byte is "d").
+if [ -r "$WEB_SERVICE/supervise/status" ] && [ "$(dd if="$WEB_SERVICE/supervise/status" bs=1 skip=17 count=1 2>/dev/null)" = d ]; then
+  touch "$WEB_SERVICE/down"
+fi
+if [ -e "$WEB_SERVICE/down" ]; then
+  touch "$REMINDER_SERVICE/down"
+  wait_for_supervision notes-reminders
+  sv -w 10 stop "$REMINDER_SERVICE"
+  echo "Notes updated. Notes and reminders remain off."
+  exit 0
+fi
+for name in notes notes-reminders; do
+  wait_for_supervision "$name"
+  rm -f "$PREFIX/var/service/$name/down"
+  sv -w 15 restart "$PREFIX/var/service/$name"
+done
+flock -u 8
 
 for _ in $(seq 1 20); do
-  if curl -fsS --max-time 3 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then
+  if curl -fsS --max-time 3 "http://127.0.0.1:$PORT/health" 2>/dev/null | "$VENV/bin/python" -c 'import json,sys; sys.exit(json.load(sys.stdin).get("service") != "notes")' 2>/dev/null; then
     echo "[Notes] Ready at http://127.0.0.1:$PORT"
     exit 0
   fi

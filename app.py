@@ -252,7 +252,7 @@ def create_app(test_config=None):
     def health():
         with store.connect() as db:
             db.execute("SELECT 1").fetchone()
-        return {"ok": True}
+        return {"ok": True, "service": "notes"}
 
     return app
 
