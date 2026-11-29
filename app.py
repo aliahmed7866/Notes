@@ -159,9 +159,18 @@ def create_app(test_config=None):
                 colour,
             )
             store.add_checklist_items(saved, new_items)
-            due = local_to_utc(request.form.get("due_at", ""))
-            if due:
-                store.set_reminder(saved, due, request.form.get("recurrence", "none"))
+            local_due = request.form.get("due_at", "")
+            recurrence = request.form.get("recurrence", "none")
+            current = note["reminder"] if note else None
+            # The editor displays the effective (possibly snoozed) time to the
+            # minute. Saving unrelated edits must not replace that occurrence.
+            unchanged = (
+                current and local_due == utc_to_local(current["due_at"])
+                and recurrence == current["recurrence"]
+            )
+            due = local_to_utc(local_due)
+            if due and not unchanged:
+                store.set_reminder(saved, due, recurrence)
             flash("Note saved.")
             return redirect(url_for("index"))
         return render_template("edit.html", note=note)

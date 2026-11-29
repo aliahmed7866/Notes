@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS notes (
 );
 CREATE TABLE IF NOT EXISTS reminders (
  id INTEGER PRIMARY KEY, note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
- due_at TEXT NOT NULL, recurrence TEXT NOT NULL DEFAULT 'none',
+ due_at TEXT NOT NULL, scheduled_at TEXT, recurrence TEXT NOT NULL DEFAULT 'none',
  status TEXT NOT NULL DEFAULT 'pending', notified_at TEXT, created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS checklist_items (
@@ -43,6 +43,16 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
     db.executescript(SCHEMA)
+    # Legacy rows have no recorded anchor; use their saved due time until snoozed.
+    def needs_anchor_column() -> bool:
+        return not any(r["name"] == "scheduled_at" for r in db.execute("PRAGMA table_info(reminders)"))
+
+    if needs_anchor_column():
+        # The web process and the reminder worker can upgrade the same DB at startup.
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if needs_anchor_column():
+                db.execute("ALTER TABLE reminders ADD COLUMN scheduled_at TEXT")
     return db
 
 def tags_from(raw: str) -> list[str]:
@@ -226,41 +236,51 @@ def set_reminder(note_id: int, due_at: str, recurrence: str) -> None:
             (note_id, due_at, recurrence, now_iso()),
         )
 
+def _next_due(scheduled_at: str, recurrence: str, now: datetime) -> str:
+    zone = ZoneInfo(os.environ.get("NOTES_TIMEZONE", "Europe/London"))
+    due = datetime.fromisoformat(scheduled_at).astimezone(zone)
+    # Always consume this occurrence, even if Done was tapped before it was due.
+    while True:
+        if recurrence == "monthly":
+            year = due.year + (1 if due.month == 12 else 0)
+            month = due.month % 12 + 1
+            due = due.replace(
+                year=year, month=month, day=min(due.day, calendar.monthrange(year, month)[1]),
+            )
+        else:
+            due += timedelta(days=7 if recurrence == "weekly" else 1)
+        next_utc = due.astimezone(timezone.utc)
+        if next_utc > now:
+            return next_utc.isoformat(timespec="seconds")
+
 def reminder_action(reminder_id: int, action: str, due_at: str | None = None) -> None:
     with connect() as db:
         if action == "snooze" and due_at:
             db.execute(
-                "UPDATE reminders SET due_at=?,notified_at=NULL WHERE id=? AND status='pending'",
+                """UPDATE reminders SET scheduled_at=COALESCE(scheduled_at, due_at), due_at=?, notified_at=NULL
+                   WHERE id=? AND status='pending'""",
                 (due_at, reminder_id),
             )
         elif action == "done":
+            # Claim the pending occurrence before reading it. Concurrent or stale
+            # Done requests must not create a second successor or alter its history.
+            changed = db.execute(
+                "UPDATE reminders SET status='done' WHERE id=? AND status='pending'", (reminder_id,)
+            ).rowcount
+            if not changed:
+                return
             row = db.execute(
-                "SELECT note_id,due_at,recurrence FROM reminders WHERE id=? AND status='pending'",
+                "SELECT note_id,COALESCE(scheduled_at, due_at) AS anchor,recurrence FROM reminders WHERE id=?",
                 (reminder_id,),
             ).fetchone()
-            db.execute("UPDATE reminders SET status='done' WHERE id=?", (reminder_id,))
-            if row and row["recurrence"] != "none":
-                zone = ZoneInfo(os.environ.get("NOTES_TIMEZONE", "Europe/London"))
-                due = datetime.fromisoformat(row["due_at"]).astimezone(zone)
-                now = datetime.now(timezone.utc)
-                while due.astimezone(timezone.utc) <= now:
-                    if row["recurrence"] == "daily": due += timedelta(days=1)
-                    elif row["recurrence"] == "weekly": due += timedelta(days=7)
-                    else:
-                        year = due.year + (1 if due.month == 12 else 0)
-                        month = 1 if due.month == 12 else due.month + 1
-                        due = due.replace(
-                            year=year,
-                            month=month,
-                            day=min(due.day, calendar.monthrange(year, month)[1]),
-                        )
-                next_utc = due.astimezone(timezone.utc).isoformat(timespec="seconds")
+            if row["recurrence"] != "none":
+                next_utc = _next_due(row["anchor"], row["recurrence"], datetime.now(timezone.utc))
                 db.execute(
                     "INSERT INTO reminders(note_id,due_at,recurrence,status,created_at) VALUES(?,?,?,'pending',?)",
                     (row["note_id"], next_utc, row["recurrence"], now_iso()),
                 )
         elif action == "cancel":
-            db.execute("UPDATE reminders SET status='cancelled' WHERE id=?", (reminder_id,))
+            db.execute("UPDATE reminders SET status='cancelled' WHERE id=? AND status='pending'", (reminder_id,))
 
 def due_reminders(now: str) -> list[dict[str, Any]]:
     with connect() as db:

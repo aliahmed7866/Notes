@@ -35,7 +35,7 @@ def test_capture_search_archive_restore_and_export(tmp_path, monkeypatch):
 
 def test_due_reminder_can_be_snoozed(tmp_path, monkeypatch):
     c = client(tmp_path, monkeypatch); token = csrf(c)
-    due = (datetime.now() + timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M")
+    due = (datetime.now(app.TZ) + timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M")
     c.post(
         "/new",
         data={

@@ -12,7 +12,7 @@ A private, local-first notes, checklists and reminders app designed for a phone 
 - checklist progress, one-tap tick/untick, item addition, deletion and completed-item cleanup
 - search across titles, note text, checklist items and tags
 - tags, colours, pinning, archive and trash
-- reminder snooze, completion and automatic recurring rollover
+- snooze changes just this reminder; Done advances repeating reminders to the next future occurrence at their usual local time, even if completed early
 - Android notifications through Termux:API
 - SQLite persistence outside the repository
 - JSON export (including checklist state), CSRF protection and a localhost health endpoint
@@ -41,7 +41,7 @@ git pull --ff-only origin main
 bash termux/install-service.sh
 ```
 
-The checklist table is created automatically on first start; existing notes and reminders are preserved.
+The database updates automatically on first start. Existing notes and reminders are preserved. For reminders snoozed before the update, the saved due time is the starting schedule because the original time was not recorded.
 
 ## Install as a phone app
 
