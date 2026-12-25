@@ -1,5 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
 set -eu
+export GIT_TERMINAL_PROMPT=0
 APP_DIR="${NOTES_APP_DIR:-$HOME/Notes}"
 BRANCH="${NOTES_BRANCH:-main}"
 INTERVAL="${NOTES_DEPLOY_INTERVAL:-60}"
@@ -21,8 +22,27 @@ deploy_once() (
   printf '%s\n' "$target" > "$STATE/installed-sha"
 ) 8>"$STATE/deploy.lock"
 
-if [ "${1:-}" = "--once" ]; then deploy_once; exit; fi
-while true; do
-  deploy_once || true
-  sleep "$INTERVAL"
-done
+# Serialise changes with Admin Hub and the other Termux app updaters.
+# Only a one-shot command from the Hub runs under its parent's lock.
+coordinated_deploy() {
+  if [ "${1:-}" = "--once" ] && [ "${AYCF_HUB_UPDATE_TARGET:-}" = "notes" ]; then
+    deploy_once
+    return $?
+  fi
+  local gate="$HOME/.local/state/termux-apps"
+  mkdir -p "$gate" || return 1
+  {
+    flock -n 7 || { echo "Another app is changing. Update deferred." >&2; return 75; }
+    # Keep the gate in this shell, never in an installed service or idle sleep.
+    deploy_once 7>&-
+  } 7>>"$gate/change.lock"
+}
+
+if [ "${1:-}" = "--once" ]; then
+  coordinated_deploy --once
+  exit $?
+fi
+
+coordinated_deploy || true
+sleep "$INTERVAL"
+exec bash "$APP_DIR/termux/auto-deploy.sh"
